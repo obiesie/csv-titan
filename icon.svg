@@ -1,0 +1,112 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background with rounded corners -->
+  <rect width="1024" height="1024" rx="180" fill="url(#bgGradient)"/>
+  
+  <!-- Gradient definitions -->
+  <defs>
+    <!-- Background gradient -->
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1" />
+    </linearGradient>
+    
+    <!-- Primary gradient (cyan to blue) -->
+    <linearGradient id="primaryGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#0ea5e9;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#3b82f6;stop-opacity:1" />
+    </linearGradient>
+    
+    <!-- Accent gradient (purple) -->
+    <linearGradient id="accentGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#a855f7;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:1" />
+    </linearGradient>
+    
+    <!-- Header gradient -->
+    <linearGradient id="headerGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:0.9" />
+      <stop offset="100%" style="stop-color:#0ea5e9;stop-opacity:0.7" />
+    </linearGradient>
+    
+    <!-- Glow filter -->
+    <filter id="glow">
+      <feGaussianBlur stdDeviation="6" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <!-- Shadow filter -->
+    <filter id="shadow">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+  
+  <!-- Main table container -->
+  <g transform="translate(512, 512)">
+    <!-- Outer table border with glow -->
+    <rect x="-340" y="-340" width="680" height="680" rx="24" 
+          fill="none" stroke="url(#primaryGradient)" stroke-width="8" 
+          opacity="0.6" filter="url(#glow)"/>
+    
+    <!-- Table background -->
+    <rect x="-320" y="-320" width="640" height="640" rx="16" 
+          fill="#0f172a" opacity="0.4"/>
+    
+    <!-- Header row (highlighted) -->
+    <rect x="-320" y="-320" width="640" height="100" rx="16" 
+          fill="url(#headerGradient)" opacity="0.3"/>
+    
+    <!-- Vertical grid lines -->
+    <line x1="-160" y1="-320" x2="-160" y2="320" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.7"/>
+    <line x1="0" y1="-320" x2="0" y2="320" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.7"/>
+    <line x1="160" y1="-320" x2="160" y2="320" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.7"/>
+    
+    <!-- Horizontal grid lines -->
+    <line x1="-320" y1="-220" x2="320" y2="-220" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.8"/>
+    <line x1="-320" y1="-120" x2="320" y2="-120" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.6"/>
+    <line x1="-320" y1="-20" x2="320" y2="-20" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.6"/>
+    <line x1="-320" y1="80" x2="320" y2="80" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.6"/>
+    <line x1="-320" y1="180" x2="320" y2="180" stroke="url(#primaryGradient)" stroke-width="4" opacity="0.6"/>
+    
+    <!-- Data visualization bars in cells (representing data) -->
+    <!-- Row 1 -->
+    <rect x="-300" y="-100" width="120" height="16" rx="8" fill="url(#accentGradient)" opacity="0.8"/>
+    <rect x="-140" y="-100" width="90" height="16" rx="8" fill="url(#accentGradient)" opacity="0.7"/>
+    <rect x="20" y="-100" width="140" height="16" rx="8" fill="url(#accentGradient)" opacity="0.9"/>
+    
+    <!-- Row 2 -->
+    <rect x="-300" y="0" width="80" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.7"/>
+    <rect x="-140" y="0" width="130" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.8"/>
+    <rect x="20" y="0" width="100" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.6"/>
+    
+    <!-- Row 3 -->
+    <rect x="-300" y="100" width="110" height="16" rx="8" fill="url(#accentGradient)" opacity="0.6"/>
+    <rect x="-140" y="100" width="70" height="16" rx="8" fill="url(#accentGradient)" opacity="0.8"/>
+    <rect x="20" y="100" width="150" height="16" rx="8" fill="url(#accentGradient)" opacity="0.7"/>
+    
+    <!-- Row 4 -->
+    <rect x="-300" y="200" width="95" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.8"/>
+    <rect x="-140" y="200" width="115" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.7"/>
+    <rect x="20" y="200" width="85" height="16" rx="8" fill="url(#primaryGradient)" opacity="0.9"/>
+    
+    <!-- Header column indicators (dots) -->
+    <circle cx="-240" cy="-270" r="10" fill="url(#primaryGradient)" opacity="0.9"/>
+    <circle cx="-80" cy="-270" r="10" fill="url(#primaryGradient)" opacity="0.9"/>
+    <circle cx="80" cy="-270" r="10" fill="url(#primaryGradient)" opacity="0.9"/>
+    <circle cx="240" cy="-270" r="10" fill="url(#primaryGradient)" opacity="0.9"/>
+    
+    <!-- Corner accent elements -->
+    <circle cx="-280" cy="-280" r="16" fill="url(#accentGradient)" opacity="0.4" filter="url(#glow)"/>
+    <circle cx="280" cy="-280" r="16" fill="url(#accentGradient)" opacity="0.4" filter="url(#glow)"/>
+    <circle cx="-280" cy="280" r="16" fill="url(#primaryGradient)" opacity="0.4" filter="url(#glow)"/>
+    <circle cx="280" cy="280" r="16" fill="url(#primaryGradient)" opacity="0.4" filter="url(#glow)"/>
+    
+    <!-- Center highlight (selected cell effect) -->
+    <rect x="-160" y="-120" width="160" height="100" rx="8" 
+          fill="none" stroke="url(#accentGradient)" stroke-width="6" 
+          opacity="0.5" filter="url(#glow)"/>
+  </g>
+</svg>

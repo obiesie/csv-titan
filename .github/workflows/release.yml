@@ -1,0 +1,324 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g., v0.1.2)'
+        required: true
+        type: string
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }}-${{ matrix.target || 'default' }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-latest
+            os-name: linux
+          - platform: windows-latest
+            os-name: windows
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            os-name: macos-arm64
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            os-name: macos-intel
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust target (when needed)
+        if: ${{ matrix.target != '' && matrix.target != null }}
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache Cargo registry + build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+          shared-key: "tauri-build"
+          cache-targets: true
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Install Windows NSIS
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $nsisVersion = "3.09"
+          $url = "https://sourceforge.net/projects/nsis/files/NSIS%203/$nsisVersion/nsis-$nsisVersion-setup.exe/download"
+          Invoke-WebRequest -Uri $url -OutFile nsis-setup.exe -UserAgent "Wget"
+          Start-Process -FilePath .\nsis-setup.exe -Args '/S' -Wait
+          echo "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Update version in tauri.conf.json
+        shell: bash
+        run: |
+          NEW_VERSION="${{ github.ref_name || inputs.tag }}"
+          NEW_VERSION="${NEW_VERSION#v}"
+
+          if [[ -n "$NEW_VERSION" && "$NEW_VERSION" != "main" ]]; then
+            echo "Setting version to $NEW_VERSION"
+
+            NEW_VERSION="$NEW_VERSION" node -e '
+              const fs = require("fs");
+              const p = "src-tauri/tauri.conf.json";
+              const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              j.version = process.env.NEW_VERSION;
+              fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");
+            '
+          else
+            echo "Skipping version update (NEW_VERSION='$NEW_VERSION')"
+          fi
+
+      - name: Build Tauri App
+        run: npx tauri build ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Upload artifacts (bundle folder)
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.os-name }}-${{ matrix.target || 'default' }}
+          if-no-files-found: warn
+          path: |
+            src-tauri/target/release/bundle/**
+            src-tauri/target/${{ matrix.target }}/release/bundle/**
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name || inputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install jq
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Debug - List all artifacts
+        run: |
+          echo "=== All downloaded artifacts ==="
+          find artifacts -type f | sort
+          echo ""
+          echo "=== Looking for signature files ==="
+          find artifacts -name "*.sig" -type f
+          echo ""
+          echo "=== Looking for updater archives ==="
+          find artifacts \( -name "*.tar.gz" -o -name "*.nsis.zip" -o -name "*.AppImage" \) | grep -v ".sig$" || true
+
+      - name: Prepare Assets and Generate latest.json
+        shell: bash
+        run: |
+          set +o pipefail
+
+          mkdir -p assets
+          VERSION="${RELEASE_TAG#v}"
+          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
+
+          echo "=== Processing artifacts ==="
+          for dir in artifacts/*; do
+            [ -d "$dir" ] || continue
+            platform=$(basename "$dir" | sed 's/binaries-//')
+            echo "--- Platform: $platform ---"
+
+            case "$platform" in
+              macos-arm64*) key="darwin-aarch64"; ext="tar.gz" ;;
+              macos-intel*) key="darwin-x86_64"; ext="tar.gz" ;;
+              windows*)     key="windows-x86_64"; ext="SPECIAL_WINDOWS" ;;
+              linux*)       key="linux-x86_64"; ext="AppImage" ;;
+              *)            key=""; echo "  Unknown platform mapping, skipping updater search" ;;
+            esac
+
+            if [ -n "$key" ]; then
+              echo "  Searching for $key bundle..."
+
+              if [ "$ext" = "SPECIAL_WINDOWS" ]; then
+                bundle=$(find "$dir" -type f -name "*-setup.exe" | head -n 1)
+                if [ -n "$bundle" ]; then
+                  sig="${bundle}.sig"
+                  [ -f "$sig" ] || sig=""
+                fi
+              else
+                bundle=$(find "$dir" -type f -name "*.$ext" -not -name "*.sig" | head -n 1)
+                sig=$(find "$dir" -type f -name "*.$ext.sig" | head -n 1)
+              fi
+
+              if [ -n "$bundle" ] && [ -n "$sig" ]; then
+                case "$(basename "$bundle")" in
+                  *.nsis.zip) final_ext="nsis.zip" ;;
+                  *.msi.zip)  final_ext="msi.zip" ;;
+                  *.tar.gz)   final_ext="tar.gz" ;;
+                  *.AppImage) final_ext="AppImage" ;;
+                  *.exe)      final_ext="exe" ;;
+                  *)          final_ext="${bundle##*.}" ;;
+                esac
+
+                final_name="${key}.${final_ext}"
+                cp "$bundle" "assets/$final_name"
+                cp "$sig" "assets/$final_name.sig"
+                echo "  ✅ Mapped $platform -> $final_name"
+              else
+                echo "  ⚠️ WARNING: Bundle or signature not found for $platform"
+                echo "    Bundle: ${bundle:-MISSING}"
+                echo "    Sig:    ${sig:-MISSING}"
+                echo "    Available files in this artifact:"
+                find "$dir" -type f | sed 's/^/      /'
+              fi
+            fi
+
+            # Copy all installers
+            find "$dir" -type f \( -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.deb" \) | while read -r f; do
+              iname=$(basename "$f")
+              dest_name="${platform}_${iname}"
+              cp "$f" "assets/$dest_name"
+              echo "  📦 Copied installer: $dest_name"
+            done
+          done
+
+          echo ""
+          echo "=== Final Assets Checklist ==="
+          ls -R assets/
+
+          echo ""
+          echo "=== Generating latest.json ==="
+
+          get_asset_file() { find assets -name "$1" -not -name "*.sig" | head -1 | xargs -r basename; }
+
+          ARM_FILE=$(get_asset_file "darwin-aarch64.*")
+          X64_FILE=$(get_asset_file "darwin-x86_64.*")
+          WIN_FILE=$(get_asset_file "windows-x86_64.*")
+          LINUX_FILE=$(get_asset_file "linux-x86_64.*")
+
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "See release notes at https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG}" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg base_url "$BASE_URL" \
+            --arg arm_f "$ARM_FILE" \
+            --arg arm_s "$(cat "assets/${ARM_FILE}.sig" 2>/dev/null || echo "")" \
+            --arg x64_f "$X64_FILE" \
+            --arg x64_s "$(cat "assets/${X64_FILE}.sig" 2>/dev/null || echo "")" \
+            --arg win_f "$WIN_FILE" \
+            --arg win_s "$(cat "assets/${WIN_FILE}.sig" 2>/dev/null || echo "")" \
+            --arg lin_f "$LINUX_FILE" \
+            --arg lin_s "$(cat "assets/${LINUX_FILE}.sig" 2>/dev/null || echo "")" \
+            '
+            {
+              version: $version,
+              notes: $notes,
+              pub_date: $pub_date,
+              platforms: {
+                "darwin-aarch64": (if $arm_f != "" and $arm_s != "" then {signature: $arm_s, url: ($base_url + "/" + $arm_f)} else null end),
+                "darwin-x86_64": (if $x64_f != "" and $x64_s != "" then {signature: $x64_s, url: ($base_url + "/" + $x64_f)} else null end),
+                "windows-x86_64": (if $win_f != "" and $win_s != "" then {signature: $win_s, url: ($base_url + "/" + $win_f)} else null end),
+                "linux-x86_64": (if $lin_f != "" and $lin_s != "" then {signature: $lin_s, url: ($base_url + "/" + $lin_f)} else null end)
+              }
+            } | del(.platforms[] | select(. == null))
+            ' > assets/latest.json
+
+          cat assets/latest.json
+
+          if [ "$(jq ".platforms | length" assets/latest.json)" -eq 0 ]; then
+            echo "CRITICAL ERROR: latest.json has NO platforms! Deployment failed."
+            exit 1
+          fi
+
+      - name: Generate Release Description
+        run: |
+          echo "## 📦 Artifacts Guide" > release_desc.md
+          echo "" >> release_desc.md
+          echo "| File | System | Description |" >> release_desc.md
+          echo "|------|--------|-------------|" >> release_desc.md
+
+          for file in assets/*; do
+            filename=$(basename "$file")
+            sys=""
+            desc=""
+
+            if [[ "$filename" == darwin-aarch64* ]]; then
+              sys="macOS (Apple Silicon)"
+              desc="Updater package"
+            elif [[ "$filename" == darwin-x86_64* ]]; then
+              sys="macOS (Intel)"
+              desc="Updater package"
+            elif [[ "$filename" == windows-x86_64.exe ]]; then
+              sys="Windows"
+              desc="Updater package"
+            elif [[ "$filename" == linux-x86_64.AppImage ]]; then
+              sys="Linux"
+              desc="Updater package"
+            elif [[ "$filename" == *_*.dmg ]]; then
+              sys="macOS"
+              desc="Disk Image Installer"
+            elif [[ "$filename" == *_*.msi ]]; then
+              sys="Windows"
+              desc="MSI Installer"
+            elif [[ "$filename" == *_*.exe ]]; then
+              sys="Windows"
+              desc="Setup Executable"
+            elif [[ "$filename" == *_*.AppImage ]]; then
+              sys="Linux"
+              desc="Portable App Image"
+            elif [[ "$filename" == *_*.deb ]]; then
+              sys="Linux (Debian/Ubuntu)"
+              desc="Debian Package"
+            fi
+
+            if [[ -n "$sys" && "$filename" != *.sig ]]; then
+              echo "| \`$filename\` | $sys | $desc |" >> release_desc.md
+            fi
+          done
+
+          echo "=== Generated release_desc.md ==="
+          cat release_desc.md
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: assets/*
+          tag_name: ${{ env.RELEASE_TAG }}
+          body_path: release_desc.md
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
